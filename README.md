@@ -10,6 +10,8 @@ It is a single `index.html` file. There is no build step, no dependencies and no
 - **Running level:** beginner, novice, intermediate or expert.
 - **Runs per week:** 3, 4, 5 or 6.
 - **Preferred long run day:** Sunday, Saturday, or let the planner choose.
+- **B race:** add an optional tune-up race by choosing its date and distance (5K, 10K, 10 miles, half marathon or 30K). The plan adds a mini-taper around it.
+- **Drag and drop:** drag a run onto another day to move it, or onto another run to swap. You can also select a day and use "Move this run to" (which works on phones). Weekly totals update as you edit, and the app warns you about back-to-back hard sessions. Edits carry into the .ics export.
 - **Parkrun:** tick the box and parkrun becomes a fixed Saturday-morning run, counted as one of your runs each week. You can also add a run to and from the park and say how far it is each way, and the Saturday total is shown as you type.
 - **Other sports:** add regular activities (for example 5-a-side football on Saturday mornings, or an hour of basketball on Wednesdays and Sundays). Those days are kept free of runs.
 - **Calendar view:** month grid with colour-coded sessions. Click any day for the session details.
@@ -52,6 +54,7 @@ Open `index.html` in any modern browser, or host it with GitHub Pages (below).
 - **Race week:** short shakeout runs, rest days, then the race on your chosen date.
 - **Session types:** easy, tempo, intervals, medium-long and long runs. Lower levels get fewer hard sessions (beginners run easy plus a long run, novices add tempo runs, and intermediate and expert runners add intervals, with a medium-long run at six runs a week).
 - **Parkrun:** parkrun takes Saturday and replaces one easy run, so the other runs are built around it. The long run stays on Sunday where possible, and the planner avoids a run or hard session on Friday. Parkrun is run easy to steady in most weeks, can be pushed a little on lighter cutback weeks, and is dropped from the final three days before your race. The run to and from the park is halved during taper weeks.
+- **B race:** the day before is a rest day, a hard session two days before is eased to an easy run, and the day after is a recovery run. A B race of 10 miles or more replaces that week's long run. The B race must be shorter than your main race and at least 2 weeks before it (4 weeks for a half marathon or longer). With pace guidance on, it shows a rough target time.
 - **Scheduling around other sports:** run days are chosen from the days you are free. The planner avoids back-to-back runs where it can and keeps hard sessions away from the long run. If your other sports leave fewer free days than the runs per week you chose, it uses the days available and tells you. Other sports in the final three days before the race are left out of the calendar.
 
 ## Pace guidance

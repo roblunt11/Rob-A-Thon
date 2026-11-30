@@ -59,6 +59,17 @@ th,td{padding:8px 12px;text-align:left;border-bottom:1px solid var(--line)}th{co
 :root{--P:#0b8bbf}
 .chk{display:flex;flex-direction:row;align-items:center;gap:8px;color:var(--ink);font-size:1rem}
 .chk input{width:18px;height:18px;padding:0;margin:0}
+:root{--B:#9b1c1c}
+.day{cursor:pointer}
+.chip{user-select:none}
+.chip.mv{cursor:grab}.chip.mv:active{cursor:grabbing}
+.day.drop{outline:2px dashed var(--focus);outline-offset:-3px;background:var(--bg)}
+.editbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin:0 0 8px;font-size:.85rem;color:var(--mute)}
+.editbar button{padding:6px 10px;font-size:.85rem}
+.mvbox{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+.mvbox label{display:flex;flex-direction:row;align-items:center;gap:8px;color:var(--ink)}
+#editmsg{margin:8px 0 0;min-height:1.2em;font-size:.85rem;color:var(--mute)}
+.warn p{margin:4px 0 0;color:var(--T);font-size:.85rem;font-weight:600}
 </style>
 </head>
 <body>
@@ -97,6 +108,15 @@ th,td{padding:8px 12px;text-align:left;border-bottom:1px solid var(--line)}th{co
 <p class="hint">Paces are rough guidance from published formulas. They are not tailored to you, so treat them as a starting point.</p>
 </fieldset>
 <fieldset class="sports">
+<legend>B race (optional)</legend>
+<label class="chk"><input type="checkbox" id="br"> I want a B race (a tune-up race) in my plan</label>
+<div class="pgrid" id="brfields" hidden>
+<label>B race date<input type="date" id="bdate"></label>
+<label>B race distance<select id="bdist"><option value="5000">5K</option><option value="10000" selected>10K</option><option value="16093.4">10 miles</option><option value="21097.5">Half marathon</option><option value="30000">30K</option></select></label>
+</div>
+<p class="hint">The planner adds a mini-taper around it: a rest day before, easy running two days before and a recovery run after. It must be shorter than your main race and at least 2 weeks before it (4 weeks for a half marathon or longer).</p>
+</fieldset>
+<fieldset class="sports">
 <legend>Parkrun (optional)</legend>
 <label class="chk"><input type="checkbox" id="pr"> I do parkrun on Saturday mornings</label>
 <div class="pgrid" id="prfields" hidden>
@@ -130,7 +150,10 @@ th,td{padding:8px 12px;text-align:left;border-bottom:1px solid var(--line)}th{co
 <button class="ghost" id="next" type="button" aria-label="Next month">Next ›</button>
 </div>
 <div class="legend" id="legend"></div>
+<div class="editbar"><span>Drag a run onto another day to move it, or onto another run to swap. On a phone, tap a day and use “Move this run to”.</span><button class="ghost" id="reset" type="button" hidden>Reset my edits</button></div>
 <div class="cal" id="cal"></div>
+<p id="editmsg" role="status"></p>
+<div class="warn" id="warn" aria-live="polite"></div>
 <div class="detail" id="detail" aria-live="polite">Select a day to see its session.</div>
 <table><thead><tr><th>Week</th><th>Starts</th><th>Phase</th><th>Running</th><th>Other sport</th><th class="bartd"></th></tr></thead><tbody id="weeks"></tbody></table>
 </section>
@@ -163,7 +186,8 @@ const TYPES = {
   R:{name:'Marathon race day', color:'--R'},
   S:{name:'Shakeout run', color:'--E'},
   X:{name:'Other sport', color:'--X'},
-  P:{name:'Parkrun', color:'--P'}
+  P:{name:'Parkrun', color:'--P'},
+  B:{name:'B race', color:'--B'}
 };
 const DAYS = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
 const DAY = 864e5;
@@ -189,9 +213,12 @@ function describe(t, km, s) {
     case 'P': { const e = s && s.each > 0, free = s && s.eff === 'free';
       return `Parkrun: 5 km at the park${e ? `, with a ${fmt(s.each)} warm-up run there and a ${fmt(s.each)} cool-down run back (${fmt(km)} in total)` : ''}. ` +
         (free ? 'This is a lighter week, so you can run it harder if you feel good, but keep it no harder than comfortably hard.'
-              : `Treat it as a training run, not a race: run it easy to steady${s && s.ld === 6 ? ' so you are fresh for tomorrow’s long run' : ''}.`) +
+              : `Treat it as a training run, not a race: run it easy to steady${s && longTomorrow(s) ? ' so you are fresh for tomorrow’s long run' : ''}.`) +
         (e ? ' Keep the runs there and back easy.' : '') +
         (p ? (free ? ` Rough pace: up to about ${pace(p.t)}.` : ` Rough pace: ${pace(p.eFast)} to ${pace(p.eSlow)}.`) : ''); }
+    case 'B': { let txt = `B race (${s ? s.bname : ''}). Treat it as a hard effort and a rehearsal for race day: practise your kit, fuelling and pacing, and start controlled. The days around it are adjusted: rest the day before, an easy run two days before and a recovery run the day after.`;
+      if (p && s && s.m) { const tm = timeFor(p.vdot, s.m); txt += ` Rough target: about ${hms(tm)} (${pace(tm*60000/s.m)}).`; }
+      return txt; }
     case 'X': return 'Your regular activity, built into the plan. If your legs feel heavy before a key run, ease off.';
   }
 }
@@ -297,6 +324,35 @@ function assign(levelKey, lay, blocked, prk) {
   return map;
 }
 
+function weekIdx(pl, d) { return Math.floor(Math.round((d - pl.start)/DAY)/7); }
+function recalc(pl) {
+  pl.weeks.forEach(w => { w.km = 0; w.mins = 0; });
+  for (const s of pl.sessions) {
+    s.week = weekIdx(pl, s.date) + 1;
+    const w = pl.weeks[s.week-1];
+    if (w) { if (s.t === 'X') w.mins += s.mins; else w.km += s.km; }
+  }
+}
+// B race: a tune-up race before the main race, with a mini-taper around it.
+function applyB(pl, b) {
+  const key = d => iso(d), bd = b.date;
+  const d0 = key(bd), d1 = key(addDays(bd,-1)), d2 = key(addDays(bd,-2)), dn = key(addDays(bd,1));
+  const big = b.m >= 15000, bw = weekIdx(pl, bd);
+  pl.sessions = pl.sessions.filter(s => {
+    const k = key(s.date);
+    if (k === d0 || k === d1) return false;                                   // race day and the rest day before
+    if (big && s.t === 'L' && weekIdx(pl, s.date) === bw) return false;       // a long B race counts as that week's long run
+    return true;
+  });
+  for (const s of pl.sessions) {
+    const k = key(s.date);
+    if (k === d2 && 'TIML'.includes(s.t)) { s.t = 'E'; s.km = Math.min(s.km, 6); }   // keep it easy two days before
+    else if (k === dn && 'ETIML'.includes(s.t)) { s.t = 'E'; s.km = Math.min(s.km, 5); }  // recovery run after
+  }
+  pl.sessions.push({date:bd, t:'B', km:b.m/1000, m:b.m, bname:b.name, week:0});
+  pl.notes.push(`B race: ${b.name} on ${bd.toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long'})}. The day before is a rest day, hard sessions two days before are eased and the day after is a recovery run${big ? '. It replaces that week’s long run' : ''}.`);
+}
+
 function buildPlan(levelKey, race, o) {
   const [s0, pk] = RC.lv[levelKey];
   const today = new Date(); const t0 = new Date(today.getFullYear(), today.getMonth(), today.getDate());
@@ -306,6 +362,12 @@ function buildPlan(levelKey, race, o) {
   let N = Math.round((raceMon - start)/DAY/7) + 1;
   if (N > RC.max) { N = RC.max; start = addDays(raceMon, -7*(N-1)); }
   if (N < RC.min) throw new Error(`That leaves ${Math.max(N,0)} full training week${N===1?'':'s'}. Pick a date at least ${RC.min} weeks away.`);
+  if (o.brace) {
+    const b = o.brace, gap = Math.round((race - b.date)/DAY);
+    if (b.m >= RC.m) throw new Error('Your B race must be shorter than your main race.');
+    if (b.date < start) throw new Error(`Your B race needs to be after the plan starts on ${start.toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long'})}.`);
+    if (gap < (b.m >= 21000 ? 28 : 14)) throw new Error(`Your B race needs to be at least ${b.m >= 21000 ? 4 : 2} weeks before your main race.`);
+  }
 
   const prk = o.parkrun;
   const blocked = new Set(o.sports.flatMap(s => s.days));
@@ -363,15 +425,19 @@ function buildPlan(levelKey, race, o) {
     }
     weeks.push({n:i+1, mon, phase, km, mins});
   }
-  return {sessions, weeks, start, race, notes};
+  const pl = {sessions, weeks, start, race, notes};
+  if (o.brace) applyB(pl, o.brace);
+  pl.sessions.forEach((s, n) => { s.id = n; s.orig = iso(s.date); });
+  recalc(pl);
+  return pl;
 }
 
 // ---- UI -----------------------------------------------------------------
 const $ = id => document.getElementById(id);
 let plan = null, units = 'km', shown = null, selected = null;
 const fmt = km => units==='mi' ? (km*0.621371).toFixed(1).replace(/\.0$/,'')+' mi' : (Math.round(km*10)/10)+' km';
-const nameOf = s => s.t==='X' ? s.name : s.t==='P' && s.each > 0 ? 'Parkrun + runs there and back' : TYPES[s.t].name;
-const label = s => s.t==='X' ? `${s.name} · ${dur(s.mins)}` : nameOf(s) + (s.t==='R' ? '' : ' · '+fmt(s.km));
+const nameOf = s => s.t==='X' ? s.name : s.t==='B' ? `B race (${s.bname})` : s.t==='P' && s.each > 0 ? 'Parkrun + runs there and back' : TYPES[s.t].name;
+const label = s => s.t==='X' ? `${s.name} · ${dur(s.mins)}` : nameOf(s) + (s.t==='R' || s.t==='B' ? '' : ' · '+fmt(s.km));
 const colorOf = t => `var(${TYPES[t].color})`;
 const esc = s => s.replace(/\\/g,'\\\\').replace(/;/g,'\\;').replace(/,/g,'\\,').replace(/\n/g,'\\n');
 const html = s => s.replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -393,6 +459,11 @@ const readSports = () => [...document.querySelectorAll('#rows .row')].map(r => (
   mins: Math.max(15, +r.querySelector('.sm').value || 60)
 })).filter(s => s.days.length);
 
+function readB() {
+  if (!$('br').checked) return null;
+  if (!$('bdate').value) throw new Error('Choose a date for your B race.');
+  return {date: parse($('bdate').value), m: +$('bdist').value, name: $('bdist').selectedOptions[0].text};
+}
 function readParkrun() {
   if (!$('pr').checked) return null;
   let each = 0;
@@ -417,7 +488,7 @@ $('f').addEventListener('submit', e => {
     RC = RACES[$('dist').value]; TYPES.R.name = RC.name + ' race day';
     paces = readPaces();
     plan = buildPlan($('level').value, parse($('race').value),
-      {runs:+$('runs').value, longPref:+$('longday').value, sports:readSports(), parkrun:readParkrun()});
+      {runs:+$('runs').value, longPref:+$('longday').value, sports:readSports(), parkrun:readParkrun(), brace:readB()});
   } catch (err) { $('msg').textContent = err.message; $('out').hidden = true; return; }
   shown = new Date(plan.start.getFullYear(), plan.start.getMonth(), 1);
   selected = null;
@@ -436,14 +507,63 @@ function render() {
   $('title').textContent = `${plan.weeks.length}-week ${level.toLowerCase()} ${RC.name.toLowerCase()} plan`;
   $('sum').textContent = `${plan.start.toLocaleDateString('en-GB',{day:'numeric',month:'long'})} to ${plan.race.toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long',year:'numeric'})} · ${fmt(total)} of running in total`;
   $('note').innerHTML = plan.notes.map(n => `<p>${html(n)}</p>`).join('');
-  const kinds = ['E','T','I','M','L','R'].concat(plan.sessions.some(s=>s.t==='P') ? ['P'] : [], plan.sessions.some(s=>s.t==='X') ? ['X'] : []);
+  const kinds = ['E','T','I','M','L','R'].concat(plan.sessions.some(s=>s.t==='B') ? ['B'] : [], plan.sessions.some(s=>s.t==='P') ? ['P'] : [], plan.sessions.some(s=>s.t==='X') ? ['X'] : []);
   $('legend').innerHTML = kinds.map(k=>`<span><i style="background:${colorOf(k)}"></i>${TYPES[k].name}</span>`).join('');
   const peak = Math.max(...plan.weeks.map(w=>w.km));
   $('weeks').innerHTML = plan.weeks.map(w=>`<tr><td>${w.n}</td><td>${w.mon.toLocaleDateString('en-GB',{day:'numeric',month:'short'})}</td><td>${w.phase}</td><td>${fmt(w.km)}</td><td>${w.mins?dur(w.mins):'–'}</td><td class="bartd"><div class="vol" style="width:${w.km/peak*100}%"></div></td></tr>`).join('');
-  renderZones(); drawCal(); showDetail();
+  renderEdits(); renderZones(); drawCal(); showDetail();
 }
 
 const on = key => plan.sessions.filter(s => iso(s.date) === key);
+
+// ---- Editing: drag and drop, swap, move ---------------------------------------
+const MOVABLE = 'ETIML';
+const isMovable = s => MOVABLE.includes(s.t);
+let dragId = null;
+const longTomorrow = s => !!plan && plan.sessions.some(x => x.t === 'L' && iso(x.date) === iso(addDays(s.date,1)));
+
+function canDrop(id, key) {
+  const s = plan.sessions.find(x => x.id === id), date = parse(key);
+  if (!s || key === iso(s.date)) return {ok:false, why:''};
+  if (date < plan.start || date >= plan.race) return {ok:false, why:'Sessions have to stay between the start of the plan and race day.'};
+  const there = on(key).filter(x => x.id !== id);
+  const block = there.find(x => !isMovable(x) && x.t !== 'X');
+  if (block) return {ok:false, why:`That day is taken by ${nameOf(block)}.`};
+  return {ok:true, swap: there.find(isMovable)};
+}
+
+function tryMove(id, key) {
+  const c = canDrop(id, key);
+  if (!c.ok) { $('editmsg').textContent = c.why; return false; }
+  const s = plan.sessions.find(x => x.id === id), old = s.date;
+  if (c.swap) c.swap.date = old;
+  s.date = parse(key);
+  recalc(plan);
+  const dstr = parse(key).toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'short'});
+  $('editmsg').textContent = c.swap ? `Swapped ${label(s)} with ${label(c.swap)}.` : `Moved ${label(s)} to ${dstr}.`;
+  selected = key;
+  render();
+  return true;
+}
+
+function warnings() {
+  const moved = s => s.orig !== iso(s.date), hard = 'TIMLB', out = [], byDay = new Map();
+  for (const s of plan.sessions) { const k = iso(s.date); if (!byDay.has(k)) byDay.set(k, []); byDay.get(k).push(s); }
+  const fd = k => parse(k).toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'});
+  for (const k of [...byDay.keys()].sort()) {
+    const ss = byDay.get(k), nk = iso(addDays(parse(k), 1)), next = byDay.get(nk) || [];
+    if (ss.some(s => hard.includes(s.t)) && next.some(s => hard.includes(s.t)) && [...ss, ...next].some(moved)) out.push(`Hard sessions on back-to-back days: ${fd(k)} and ${fd(nk)}.`);
+    if (ss.some(s => isMovable(s) && moved(s)) && next.some(s => s.t === 'R' || s.t === 'B')) out.push(`A moved run is the day before a race (${fd(k)}).`);
+    if (ss.some(s => isMovable(s) && moved(s)) && ss.some(s => s.t === 'X')) out.push(`A run and another activity share ${fd(k)}.`);
+  }
+  return out;
+}
+
+function renderEdits() {
+  $('reset').hidden = !plan.sessions.some(s => s.orig !== iso(s.date));
+  const w = warnings();
+  $('warn').innerHTML = w.slice(0,4).map(x => `<p>${html(x)}</p>`).join('') + (w.length > 4 ? `<p>and ${w.length-4} more.</p>` : '');
+}
 
 function drawCal() {
   $('month').textContent = shown.toLocaleDateString('en-GB',{month:'long',year:'numeric'});
@@ -452,12 +572,22 @@ function drawCal() {
   for (let i = 0; i < 42; i++) {
     const d = addDays(first, i);
     if (i >= 35 && d.getMonth() !== shown.getMonth()) break;
-    const ss = on(iso(d)), off = d.getMonth() !== shown.getMonth();
-    out += `<button type="button" class="day${off?' off':''}" data-d="${iso(d)}" aria-pressed="${selected===iso(d)}"${ss.length?` aria-label="${d.toDateString()}: ${html(ss.map(label).join(', '))}"`:''}>
-      <span class="n">${d.getDate()}</span>${ss.map(s=>`<span class="chip" style="background:${colorOf(s.t)}${s.t==='R'?';color:var(--bg)':''}">${html(label(s))}</span>`).join('')}</button>`;
+    const k = iso(d), ss = on(k), off = d.getMonth() !== shown.getMonth();
+    out += `<div class="day${off?' off':''}" data-d="${k}" role="button" tabindex="0" aria-pressed="${selected===k}"${ss.length?` aria-label="${d.toDateString()}: ${html(ss.map(label).join(', '))}"`:''}>
+      <span class="n">${d.getDate()}</span>${ss.map(s=>`<span class="chip${isMovable(s)?' mv':''}"${isMovable(s)?` draggable="true" data-id="${s.id}"`:''} style="background:${colorOf(s.t)}${s.t==='R'?';color:var(--bg)':''}">${html(label(s))}</span>`).join('')}</div>`;
   }
   $('cal').innerHTML = out;
-  $('cal').querySelectorAll('.day').forEach(b => b.onclick = () => { selected = b.dataset.d; drawCal(); showDetail(); });
+  $('cal').querySelectorAll('.day').forEach(b => {
+    b.onclick = () => { selected = b.dataset.d; drawCal(); showDetail(); };
+    b.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); b.onclick(); } };
+    b.ondragover = e => { if (dragId !== null && canDrop(dragId, b.dataset.d).ok) { e.preventDefault(); b.classList.add('drop'); } };
+    b.ondragleave = () => b.classList.remove('drop');
+    b.ondrop = e => { e.preventDefault(); b.classList.remove('drop'); if (dragId !== null) tryMove(dragId, b.dataset.d); dragId = null; };
+  });
+  $('cal').querySelectorAll('.chip.mv').forEach(c => {
+    c.ondragstart = e => { dragId = +c.dataset.id; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(dragId)); $('editmsg').textContent = ''; };
+    c.ondragend = () => { dragId = null; document.querySelectorAll('.drop').forEach(x => x.classList.remove('drop')); };
+  });
 }
 
 function showDetail() {
@@ -466,8 +596,12 @@ function showDetail() {
   const ss = on(selected), dateStr = parse(selected).toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long'});
   if (!ss.length) { el.innerHTML = `<h3>${dateStr}</h3><p>Rest day. Sleep well, stretch if you like, or take a gentle walk.</p>`; return; }
   el.style.borderLeftColor = colorOf(ss[0].t);
-  el.innerHTML = ss.map(s => `<h3>${dateStr}: ${html(label(s))}</h3><p>${describe(s.t, s.km, s)}</p>`).join('') + `<p class="n">Week ${ss[0].week} of ${plan.weeks.length}</p>`;
+  const mv = ss.find(isMovable);
+  el.innerHTML = ss.map(s => `<h3>${dateStr}: ${html(label(s))}</h3><p>${describe(s.t, s.km, s)}</p>`).join('') + `<p class="n">Week ${ss[0].week} of ${plan.weeks.length}</p>` +
+    (mv ? `<div class="mvbox"><label>Move this run to <input type="date" id="mvdate" value="${selected}" min="${iso(plan.start)}" max="${iso(addDays(plan.race,-1))}"></label><button type="button" class="ghost" id="mvgo">Move</button></div>` : '');
+  if (mv) $('mvgo').onclick = () => { const v = $('mvdate').value; if (v) tryMove(mv.id, v); };
 }
+
 
 // ---- ICS export -----------------------------------------------------------
 function fold(line) {
@@ -480,7 +614,7 @@ function downloadIcs() {
   const stamp = new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d+/,'');
   const L = ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Marathon Plan Builder//EN','CALSCALE:GREGORIAN','METHOD:PUBLISH','X-WR-CALNAME:'+RC.name+' training plan'];
   plan.sessions.forEach((s, n) => {
-    const name = s.t==='X' ? `${s.name} (${dur(s.mins)})` : nameOf(s) + (s.t==='R' ? '' : ' - '+fmt(s.km));
+    const name = s.t==='X' ? `${s.name} (${dur(s.mins)})` : nameOf(s) + (s.t==='R' || s.t==='B' ? '' : ' - '+fmt(s.km));
     L.push('BEGIN:VEVENT',
       `UID:${ymd(s.date)}-${s.t}-${n}@marathon-plan-builder`,
       `DTSTAMP:${stamp}`,
@@ -505,6 +639,10 @@ $('prtf').onchange = () => { $('prdistwrap').hidden = !$('prtf').checked; prTota
 $('prdist').oninput = prTotal;
 $('units').addEventListener('change', prTotal);
 prTotal();
+
+$('br').onchange = () => { $('brfields').hidden = !$('br').checked; };
+$('reset').onclick = () => { plan.sessions.forEach(s => { s.date = parse(s.orig); }); recalc(plan); $('editmsg').textContent = 'Your edits have been reset.'; render(); };
+$('bdate').min = iso(addDays(new Date(),1));
 
 // Default race date: 16 weeks (marathon) or 12 weeks (half) from today, on a Sunday
 const defaultRace = () => { const d = addDays(new Date(), 7*($('dist').value === 'half' ? 12 : 16)); return iso(addDays(d, (7-d.getDay())%7)); };
