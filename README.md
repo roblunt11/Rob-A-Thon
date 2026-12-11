@@ -1,4 +1,4 @@
-# Marathon and Half Marathon Plan Builder
+# Marathon training that fits your whole life
 
 A small web app that turns your running level and a race date into a week-by-week marathon or half marathon training plan. View it on a calendar, then export it to an `.ics` file for Apple Calendar, Google Calendar or Outlook.
 
@@ -57,6 +57,42 @@ Open `index.html` in any modern browser, or host it with GitHub Pages (below).
 - **B race:** the day before is a rest day, a hard session two days before is eased to an easy run, and the day after is a recovery run. A B race of 10 miles or more replaces that week's long run. The B race must be shorter than your main race and at least 2 weeks before it (4 weeks for a half marathon or longer). With pace guidance on, it shows a rough target time.
 - **Scheduling around other sports:** run days are chosen from the days you are free. The planner avoids back-to-back runs where it can and keeps hard sessions away from the long run. If your other sports leave fewer free days than the runs per week you chose, it uses the days available and tells you. Other sports in the final three days before the race are left out of the calendar.
 
+## Using it day by day
+
+Once you build a plan, the app opens on a **Today** tab and remembers your plan in your browser.
+
+- **Today:** your session for the day, with how many days are left to the race, your progress this week and what is coming up.
+- **Check in after each run:** tap Done (too easy, just right or too hard) or Skip, with an optional note.
+- **Life got in the way?** One tap logs being ill or injured, a busy day or travelling. You can also add longer events on the Life & feedback tab.
+
+## How the plan adapts
+
+Only upcoming, unlogged runs change, and every change is explained on the session.
+
+- **Too hard:** the next 7 days are eased by 10%.
+- **Too easy:** the next 7 days go up 5%, never more than 10% above plan.
+- **Two skipped sessions in a week:** the following week is eased by 15%.
+- **Ill or injured:** those days become rest, then the following week eases back in with hard sessions turned easy.
+- **Busy period:** sessions in that window are shortened.
+- **Travelling:** sessions are shortened and kept easy.
+
+These are simple, transparent rules and not medical advice.
+
+## Feedback and your data
+
+- **Feedback:** the Life & feedback tab opens a pre-filled GitHub issue. Set `FEEDBACK_REPO` near the top of the day-by-day section of the script to your own repository (for example `your-username/your-repo`).
+- **Privacy:** your plan, check-ins and life events are saved in your browser's local storage only. Nothing is sent anywhere. You can download your data or start over from the same tab.
+
+## Roadmap
+
+Ideas to make it work even more around real life:
+
+- Import a calendar (.ics) so busy days and work travel are blocked automatically.
+- Sync completed runs from Strava or Garmin (needs a small backend for sign-in).
+- Reminders and an installable app (progressive web app).
+- Account sync across devices.
+- Smarter load balancing across other sports, such as counting a hard basketball session as training stress.
+
 ## Pace guidance
 
 Paces are optional and are rough guidance only. They are not tailored to the individual runner. They combine two published methods:
@@ -71,6 +107,7 @@ Paces are optional and are rough guidance only. They are not tailored to the ind
 
 The plan settings live at the top of the `<script>` section in `index.html`:
 
+- `FEEDBACK_REPO`: where feedback issues are opened.
 - `RACES`: for each race distance, the plan length limits, taper and starting and peak long run distances for each level.
 - `LEVELS`: which session types each level skips.
 - `MIX`: the session types used for each number of runs per week.
